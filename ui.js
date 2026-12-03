@@ -64,11 +64,12 @@ export class EmperorUI {
         const d = node('dialog', `ue-dialog ${wide ? 'ue-wide' : ''} ${className}`);
         isolateSurface(d);
         const head = node('header', 'ue-dialog-head'); const h = node('h2', '', title); h.id = createId('ue-title');
-        const close = this.button('×', () => d.close(), 'ue-icon', '关闭');
+        const close = this.button('×', () => { if (d.getAttribute('aria-busy') !== 'true') d.close(); }, 'ue-icon', '关闭');
         head.append(h, close); const body = node('div', 'ue-dialog-body');
         d.setAttribute('aria-labelledby', h.id); d.append(head, body); document.body.append(d);
         const opener = document.activeElement;
-        d.addEventListener('click', e => { if (e.target === d) { const r = d.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close(); } });
+        d.addEventListener('cancel', e => { if (d.getAttribute('aria-busy') === 'true') e.preventDefault(); });
+        d.addEventListener('click', e => { if (e.target === d && d.getAttribute('aria-busy') !== 'true') { const r = d.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) d.close(); } });
         d.addEventListener('close', () => { this.dialogs.delete(d); d.remove(); if (opener?.isConnected) opener.focus({ preventScroll: true }); }, { once: true });
         this.dialogs.add(d); d.showModal();
         return { dialog: d, body };
@@ -340,7 +341,13 @@ export class EmperorUI {
     profile(panel, entity) {
         const raw = entity.raw.data || entity.raw;
         const tools = node('div', 'ue-actions');
-        tools.append(this.button('册封／入宫登记', () => this.registration(entity.id)), this.button('更新／替换角色卡', () => this.replacement(entity)), this.button('编辑人设', () => this.profileEditor(entity, () => { panel.replaceChildren(); this.profile(panel, entity); })), this.button('跳转原帖 ↗', () => this.sourceThread(entity)));
+        tools.append(
+            this.button('册封／入宫登记', () => this.registration(entity.id)),
+            this.button('更新／替换角色卡', () => this.replacement(entity)),
+            this.button('编辑人设', () => this.profileEditor(entity, () => { panel.replaceChildren(); this.profile(panel, entity); })),
+            this.button('流放出宫', () => this.confirmExile(entity, panel.closest('dialog')), 'ue-danger'),
+            this.button('跳转原帖 ↗', () => this.sourceThread(entity)),
+        );
         panel.append(tools);
         const info = [['人设', raw.description || entity.raw.description], ['性格', raw.personality], ['场景', raw.scenario], ['作者说明', raw.creator_notes || entity.raw.creatorcomment], ['示例对话', raw.mes_example]];
         if (raw.creator || raw.character_version) panel.append(node('p', 'ue-muted', [raw.creator && `作者：${raw.creator}`, raw.character_version && `版本：${raw.character_version}`].filter(Boolean).join(' · ')));
@@ -360,6 +367,57 @@ export class EmperorUI {
             catch (error) { status.textContent = error.message; status.className = 'ue-error'; throw error; }
             dialog.close(); afterSave(); await this.redraw(); this.notify('已保存到原生角色卡。');
         }, 'ue-primary'), this.button('取消', () => dialog.close())); body.append(status, actions);
+    }
+    confirmExile(entity, profileDialog) {
+        const { dialog, body } = this.dialog('流放出宫', { className: 'ue-exile-warning' });
+        const target = node('p');
+        target.textContent = `即将永久删除「${entity.name}」的角色卡。`;
+        const actions = node('div', 'ue-actions');
+        const cancel = this.button('取消', () => dialog.close());
+        actions.append(cancel, this.button('继续确认', () => {
+            dialog.close();
+            const { dialog: confirmation, body: confirmBody } = this.dialog('再次确认流放', { className: 'ue-exile-confirm' });
+            const status = node('p', 'ue-error'); status.setAttribute('role', 'status'); status.hidden = true;
+            const buttons = node('div', 'ue-actions');
+            const keep = this.button('取消', () => confirmation.close());
+            const remove = this.button('永久删除', async () => {
+                confirmation.setAttribute('aria-busy', 'true');
+                keep.disabled = true;
+                status.textContent = '正在删除角色和聊天存档…';
+                status.hidden = false;
+                try {
+                    await this.host.deleteCharacter(entity.id);
+                } catch (error) {
+                    status.textContent = error.message;
+                    return;
+                } finally {
+                    keep.disabled = false;
+                    confirmation.removeAttribute('aria-busy');
+                }
+
+                this.historyJobs.delete(entity.id);
+                const state = this.state;
+                if (state) {
+                    delete state.records[entity.id];
+                    const prefix = `[${JSON.stringify(entity.id)},`;
+                    for (const key of Object.keys(state.archives)) if (key.startsWith(prefix)) delete state.archives[key];
+                    this.save();
+                }
+                confirmation.close();
+                profileDialog?.close();
+                for (const open of this.dialogs) if (open.classList.contains('ue-draw-dialog')) open.close();
+                await this.redraw();
+                this.notify(`「${entity.name}」已流放出宫。`);
+            }, 'ue-danger');
+            buttons.append(keep, remove);
+            confirmBody.append(node('p', '', `确认永久删除「${entity.name}」和该角色的全部单人聊天存档？此操作无法撤销。`), status, buttons);
+            keep.focus();
+        }, 'ue-danger'));
+        body.append(target,
+            node('p', '', '该角色的全部单人聊天存档、卡内嵌入的世界书和角色正则都会随卡删除。'),
+            node('p', 'ue-muted', '单独保存的关联世界书、全局正则和群聊会保留。此操作无法撤销，请先备份需要保留的内容。'),
+            actions);
+        cancel.focus();
     }
     sourceThread(entity) {
         const current = recordFor(this.state, entity.id);

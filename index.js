@@ -120,6 +120,7 @@ export async function onEnable() {
     disposers.push(host.on('CHAT_CHANGED', () => { primeMessages(); controls(); scheduleHome(); }));
     disposers.push(host.on('MESSAGE_SENT', trackPlay), host.on('MESSAGE_RECEIVED', trackPlay));
     disposers.push(host.on('CHARACTER_RENAMED', (oldAvatar, newAvatar) => { knownAvatars.delete(oldAvatar); knownAvatars.add(newAvatar); renameIdentity(ui.state, oldAvatar, newAvatar); ui.save(); host.invalidate(); ui.redraw(); }));
+    disposers.push(host.on('CHARACTER_DELETED', ({ character } = {}) => { if (character?.avatar) knownAvatars.delete(character.avatar); }));
     disposers.push(host.on('CHARACTER_PAGE_LOADED', discoverArrivals), host.on('CHARACTER_DUPLICATED', discoverArrivals));
     for (const event of ['CHARACTER_EDITED', 'CHARACTER_DELETED', 'CHARACTER_DUPLICATED', 'CHAT_CREATED', 'CHAT_DELETED', 'CHARACTER_PAGE_LOADED']) disposers.push(host.on(event, () => { host.invalidate(); ui.redraw(); scheduleHome(); }));
     // Extension activation can occur after APP_READY. Current context is then immediately usable.

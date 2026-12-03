@@ -1,5 +1,7 @@
 # 酒馆接口来源与兼容目标
 
+0.8.3 的「流放出宫」使用原生 `/script.js` 导出的 `deleteCharacter(avatar, { deleteChats: true })`，核对了 [1.15.0](https://github.com/SillyTavern/SillyTavern/blob/1c0e7ea9556afcc3ae55c888287dff67a6aa42fc/public/script.js) 与 [1.18.0](https://github.com/SillyTavern/SillyTavern/blob/1.18.0/public/script.js)。两版均发送 `CHARACTER_DELETED`（`{ id, character }`），并重新加载角色列表。1.15.0 不返回删除结果布尔值，适配器查验目标事件和更新后的列表。原生 [删除端点](https://github.com/SillyTavern/SillyTavern/blob/1.18.0/src/endpoints/characters.js#L1414) 删除卡文件及其单人存档目录，原生 [正则扩展](https://github.com/SillyTavern/SillyTavern/blob/1.18.0/public/scripts/extensions/regex/index.js) 在角色删除事件中清理卡内正则引用。独立世界书和全局正则可被多角色共用，插件沿用原生删除范围。已验证模拟事件和离线流程，真实酒馆可使用测试角色验收。
+
 0.7.9 修正插件自有导航动画，不增加原生 API。淡出结束先保存透明度再释放 Web Animation，避免主内容 150ms 与抽屉 180ms 的等待间隙使旧分类恢复为不透明。替换内容期间保持隐藏，完成后淡入；中断读取当前透明度，最后一次导航负责恢复正常可见。离线回归逐帧采样皇后→贵妃，并延迟内容提交 90ms；使用 0.7.8 已交付源码复现旧分类闪回后，检查新版本隐藏状态的连续性。真实酒馆画面仍待用户验收。
 
 0.7.8 分类渲染不改原生数据或事件签名。本地导航仅使用 host.statsValue，原生事件／首次初始化仍刷新统计；同面板复用卡片和图片，元数据变化时重建。官方 [1.18.0 public/script.js](https://github.com/SillyTavern/SillyTavern/blob/1.18.0/public/script.js) 的 getThumbnailUrl(type,file,t=false) 默认给出稳定缩略图网址，t=true 才逐次添加当前时间。本插件在稳定网址上附加来自原生 date_added 的文件版本，避免切分类重复下载，同时在文件时间变化后刷新封面；该字段仅作封面缓存版本，不替代入宫或真实互动时间。核心资料整理预建封位／晋升索引，保留原有日期与统计规则。真实大库性能尚待用户运行验收。

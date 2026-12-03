@@ -66,10 +66,12 @@ export function importNativeChat(state, id, filename, chat, now = Date.now()) {
 
 export async function readNativeHistory(host, state, progress, signal) {
     const characters = [...host.ctx.characters]; let complete = 0, failed = 0, undated = 0;
+    const stillPresent = avatar => host.ctx.characters.some(character => character.avatar === avatar);
     for (const character of characters) {
         if (signal.aborted || host.disposed || !state.enabled) return { complete, failed, undated, cancelled: true };
         try {
-            const rows = await host.listChats(character.avatar);
+            const listed = await host.listChats(character.avatar);
+            const rows = stillPresent(character.avatar) ? listed : [];
             for (const row of rows) calibrateEntry(state, character.avatar, archiveCreatedAt(row.name), 'archive');
             const times = new Set();
             for (const row of rows) {
@@ -77,6 +79,7 @@ export async function readNativeHistory(host, state, progress, signal) {
                 try {
                     const chat = await host.readChat(character.avatar, row.name);
                     if (signal.aborted || host.disposed) return { complete, failed, undated, cancelled: true };
+                    if (!stillPresent(character.avatar)) break;
                     const imported = importNativeChat(state, character.avatar, row.name, chat); undated += imported.undated; for (const at of imported.times) times.add(at);
                 } catch { failed++; }
                 // Yield so input, painting and close remain responsive during larger libraries.

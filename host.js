@@ -50,7 +50,7 @@ export class TavernHost {
                         try {
                             const chat = await this.readChat(avatar, row.name);
                             const state = this.ctx.extensionSettings?.[KEY];
-                            if (state?.chronicle) calibrateChatEntry(state, avatar, row.name, chat);
+                            if (state?.chronicle && jobs === this.historyJobs && this.ctx.characters.some(c => c.avatar === avatar)) calibrateChatEntry(state, avatar, row.name, chat);
                             const current = interactionDates(chat);
                             dates.played ||= current.played;
                             if (current.first) dates.first = dates.first ? Math.min(dates.first, current.first) : current.first;
@@ -159,6 +159,35 @@ export class TavernHost {
         const data = await this.request('/api/chats/get', { avatar_url: avatar, ch_name: character.name, file_name: stem(filename) });
         if (!Array.isArray(data)) throw new Error('存档格式不可用。');
         return data;
+    }
+    async deleteCharacter(avatar) {
+        return this.exclusive(async () => {
+            const api = await this.assertIdle();
+            this.find(avatar);
+            const event = this.ctx.eventTypes.CHARACTER_DELETED;
+            if (typeof api.deleteCharacter !== 'function' || !event) throw new Error('当前酒馆缺少原生角色删除接口，请使用酒馆的角色管理。');
+            if (this.ctx.characterId == null && api.neutralCharacterName && api.name2 === api.neutralCharacterName) {
+                throw new Error('请先结束当前临时聊天，再流放角色。');
+            }
+
+            let confirmed = false;
+            const listener = ({ character } = {}) => { if (character?.avatar === avatar) confirmed = true; };
+            this.ctx.eventSource.on(event, listener);
+            try {
+                // Native deletion also refreshes the character list and notifies other extensions.
+                await api.deleteCharacter(avatar, { deleteChats: true });
+            } catch (error) {
+                throw new Error('酒馆未能确认删除结果，请先刷新酒馆检查角色与存档。', { cause: error });
+            } finally {
+                this.off(event, listener);
+            }
+            if (!confirmed || this.ctx.characters.some(c => c.avatar === avatar)) {
+                throw new Error('酒馆未能确认删除结果，请先刷新酒馆检查角色与存档。');
+            }
+            this.invalidate();
+            this.historyJobs.delete(avatar);
+            this.historyValue.delete(avatar);
+        });
     }
     async deleteChat(avatar, filename) {
         return this.exclusive(async () => {
